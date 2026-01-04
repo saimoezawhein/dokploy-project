@@ -1,0 +1,107 @@
+const express = require('express');
+const cors = require('cors');
+const mysql = require('mysql2/promise');
+
+const app = express();
+const PORT = process.env.PORT || 4000;
+
+app.use(cors());
+app.use(express.json());
+
+// Database connection pool
+const pool = mysql.createPool({
+  host: process.env.DB_HOST || 'localhost',
+  port: process.env.DB_PORT || 3306,
+  user: process.env.DB_USER || 'appuser',
+  password: process.env.DB_PASSWORD || 'apppassword',
+  database: process.env.DB_NAME || 'appdb',
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0
+});
+
+// Health check
+app.get('/health', async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT 1');
+    res.json({ status: 'ok', database: 'connected' });
+  } catch (error) {
+    res.status(500).json({ status: 'error', database: 'disconnected', error: error.message });
+  }
+});
+
+// Get all items
+app.get('/api/items', async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM items ORDER BY created_at DESC');
+    res.json(rows);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Get single item
+app.get('/api/items/:id', async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM items WHERE id = ?', [req.params.id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Item not found' });
+    }
+    res.json(rows[0]);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Create item
+app.post('/api/items', async (req, res) => {
+  try {
+    const { name, description } = req.body;
+    if (!name) {
+      return res.status(400).json({ error: 'Name is required' });
+    }
+    const [result] = await pool.query(
+      'INSERT INTO items (name, description) VALUES (?, ?)',
+      [name, description || null]
+    );
+    const [newItem] = await pool.query('SELECT * FROM items WHERE id = ?', [result.insertId]);
+    res.status(201).json(newItem[0]);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Update item
+app.put('/api/items/:id', async (req, res) => {
+  try {
+    const { name, description } = req.body;
+    const [result] = await pool.query(
+      'UPDATE items SET name = COALESCE(?, name), description = COALESCE(?, description) WHERE id = ?',
+      [name, description, req.params.id]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: 'Item not found' });
+    }
+    const [updated] = await pool.query('SELECT * FROM items WHERE id = ?', [req.params.id]);
+    res.json(updated[0]);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Delete item
+app.delete('/api/items/:id', async (req, res) => {
+  try {
+    const [result] = await pool.query('DELETE FROM items WHERE id = ?', [req.params.id]);
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: 'Item not found' });
+    }
+    res.json({ message: 'Item deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Backend server running on port ${PORT}`);
+});
