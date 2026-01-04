@@ -8,24 +8,46 @@ const PORT = process.env.PORT || 4000;
 app.use(cors());
 app.use(express.json());
 
+// Log environment for debugging
+console.log('Starting backend server...');
+console.log('DB_HOST:', process.env.DB_HOST || 'localhost');
+console.log('DB_PORT:', process.env.DB_PORT || 3306);
+console.log('DB_NAME:', process.env.DB_NAME || 'appdb');
+console.log('PORT:', PORT);
+
 // Database connection pool
-const pool = mysql.createPool({
-  host: process.env.DB_HOST || 'localhost',
-  port: process.env.DB_PORT || 3306,
-  user: process.env.DB_USER || 'appuser',
-  password: process.env.DB_PASSWORD || 'apppassword',
-  database: process.env.DB_NAME || 'appdb',
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0
+let pool;
+try {
+  pool = mysql.createPool({
+    host: process.env.DB_HOST || 'localhost',
+    port: parseInt(process.env.DB_PORT) || 3306,
+    user: process.env.DB_USER || 'appuser',
+    password: process.env.DB_PASSWORD || 'apppassword',
+    database: process.env.DB_NAME || 'appdb',
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0
+  });
+  console.log('Database pool created');
+} catch (error) {
+  console.error('Failed to create database pool:', error.message);
+}
+
+// Root endpoint
+app.get('/', (req, res) => {
+  res.json({ message: 'Backend API is running', status: 'ok' });
 });
 
 // Health check
 app.get('/health', async (req, res) => {
   try {
+    if (!pool) {
+      return res.status(500).json({ status: 'error', database: 'pool not created' });
+    }
     const [rows] = await pool.query('SELECT 1');
     res.json({ status: 'ok', database: 'connected' });
   } catch (error) {
+    console.error('Health check error:', error.message);
     res.status(500).json({ status: 'error', database: 'disconnected', error: error.message });
   }
 });
